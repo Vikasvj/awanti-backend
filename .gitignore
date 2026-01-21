@@ -1,0 +1,12 @@
+ependencies
+node_modules/
+
+# build
+dist/
+build/
+
+# env files (VERY IMPORTANT)
+.env
+.env.local
+.env.development
+.env.production
