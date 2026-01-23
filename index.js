@@ -6,23 +6,27 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import authRoutes from './routes/staffAuth.js';
 import ticket from './routes/tickets.js';
-import products from './routes/products.js';
+import auth from './routes/authMe.js';
+import products from "./routes/products.js";
+import amcRoutes from "./routes/amc.js";
 
 
-console.log("URL:", process.env.SUPABASE_URL);
-console.log("KEY:", process.env.SUPABASE_ANON_KEY);
+
+
 const app = express();
 
 app.use(cors({
-    credentials: true,
-    origin: 'http://localhost:5173'
+  credentials: true,
+  origin: 'http://localhost:5173'
 }));
 app.use(cookieParser());
 app.use(express.json());
 
-app.use("/staff", authRoutes);
+app.use("/admin", authRoutes);
 app.use("/ticket", ticket);
-app.use("/api", products);
+app.use("/api", auth);
+app.use("/products", products);
+app.use("/amc", amcRoutes);
 
 
 app.get("/", (req, res) => {

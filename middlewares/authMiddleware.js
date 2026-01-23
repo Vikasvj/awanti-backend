@@ -1,17 +1,17 @@
-// middleware/requireAuth.js
-import {supabase} from "../supabase";
+import { supabase } from "../supabase.js";
 
  const authMiddleware = async (req, res, next) => {
   try {
+
     const authHeader = req.headers.authorization;
 
     if (!authHeader?.startsWith("Bearer ")) {
-      return res.status(401).json({ error: "Unauthorized" });
+      return res.status(401).json({ error: "Token missing" });
     }
 
     const token = authHeader.split(" ")[1];
 
-    // 🔹 VERIFY JWT
+    // verify token
     const { data: userData, error: authError } =
       await supabase.auth.getUser(token);
 
@@ -21,18 +21,22 @@ import {supabase} from "../supabase";
 
     const user = userData.user;
 
-    // 🔹 FETCH ROLE FROM DB (SOURCE OF TRUTH)
+    // fetch profile
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
       .select("name, role")
       .eq("id", user.id)
-      .single();
+      .maybeSingle();
 
-    if (profileError) {
-      return res.status(403).json({ error: "Profile not found" });
+    if (profileError || !profile) {
+      console.error("Profile error:", profileError);
+
+      return res.status(404).json({
+        error: "User profile not found",
+      });
     }
 
-    // 🔹 ATTACH VERIFIED USER
+    // attach user
     req.user = {
       id: user.id,
       email: user.email,
@@ -41,9 +45,13 @@ import {supabase} from "../supabase";
     };
 
     next();
+
   } catch (err) {
     console.error("Auth middleware error:", err);
-    return res.status(500).json({ error: "Server error" });
+
+    res.status(500).json({
+      error: "Authentication failed",
+    });
   }
 };
 

@@ -1,21 +1,126 @@
 import express from "express";
-import { supabase } from '../supabase.js';
+import { supabase } from "../supabase.js";
 const router = express.Router();
+import authMiddleware from "../middlewares/authMiddleware.js";
+import requireRole from "../middlewares/requireRole.js";
+import { supabaseAdmin } from "../supabaseAdmin.js";
 
 // route for creating staff
-router.post("/create", async (req, res) => {
-  const { name, phone, address, adhar_card, experience_year } = req.body;
+router.post(
+  "/create-staff",
+  authMiddleware,
+  requireRole("admin"),
 
-  const { data, error } = await supabase
-    .from("staff")
-    .insert([{ name, phone, address, adhar_card, experience_year }])
-    .select()
-    .single();
+  async (req, res) => {
+    try {
 
-  if (error) return res.status(400).json({ error: error.message });
+      const {
+        email,
+        password,
+        name,
+        contact,
+        address,
+        adhar_card,
+        experience_year,
+      } = req.body;
 
-  res.json(data);
-});
+      if (!email || !password || !name) {
+        return res.status(400).json({
+          error: "Required fields missing",
+        });
+      }
+
+      /* ======================
+         1️⃣ Create Auth User
+      ====================== */
+
+      const { data: authData, error: authError } =
+        await supabaseAdmin.auth.admin.createUser({
+          email,
+          password,
+          email_confirm: true,
+        });
+
+      if (authError) {
+        return res.status(400).json({
+          error: authError.message,
+        });
+      }
+
+      const userId = authData.user.id;
+
+      /* ======================
+         2️⃣ Insert Profile
+      ====================== */
+
+      const { error: profileError } = await supabaseAdmin
+        .from("profiles")
+        .insert({
+          email,
+          id: userId,
+          name,
+          role: "staff",
+        });
+
+      if (profileError) {
+
+        // Rollback auth user
+        await supabaseAdmin.auth.admin.deleteUser(userId);
+
+        return res.status(400).json({
+          error: "Profile insert failed: " + profileError.message,
+        });
+      }
+
+      /* ======================
+         3️⃣ Insert Staff
+      ====================== */
+
+      const { error: staffError } = await supabaseAdmin
+        .from("staff")
+        .insert({
+          id: userId,
+          name,
+          contact,
+          address,
+          adhar_card,
+          experience_year,
+        });
+
+      if (staffError) {
+
+        // Rollback both
+        await supabaseAdmin
+          .from("profiles")
+          .delete()
+          .eq("id", userId);
+
+        await supabaseAdmin.auth.admin.deleteUser(userId);
+
+        return res.status(400).json({
+          error: "Staff insert failed: " + staffError.message,
+        });
+      }
+
+      /* ======================
+         DONE
+      ====================== */
+
+      res.json({
+        message: "✅ Staff created successfully",
+      });
+
+    } catch (err) {
+
+      console.error("Create staff error:", err);
+
+      res.status(500).json({
+        error: "Server error",
+      });
+    }
+  }
+);
+
 
 // route for updating staff
 router.put("/edit/:id", async (req, res) => {
@@ -27,7 +132,7 @@ router.put("/edit/:id", async (req, res) => {
     .update({ name, phone, address, adhar_card, experience_year })
     .eq("id", id)
     .select()
-    .single();
+    .maybeSingle();
 
   if (error) return res.status(400).json({ error: error.message });
 

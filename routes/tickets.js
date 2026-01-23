@@ -1,53 +1,96 @@
 import express from 'express';
 import { supabase } from '../supabase.js';
-import  adminMiddleware   from '../middlewares/adminMiddleware.js';
+import  requireRole   from '../middlewares/requireRole.js';
+import authMiddleware from '../middlewares/authMiddleware.js';
 const router = express.Router();
 
 /* CREATE TICKET */
-router.post('/create', async (req, res) => {
-  const {
-    customer_name,
-    phone,
-    address,
-    product_type,
-    issue,
-  } = req.body;
+router.post(
+  "/create",
+  authMiddleware,
+  requireRole("admin")||requireRole("staff"), 
 
-  // basic validation
-  if (!customer_name || !phone || !address || !product_type || !issue) {
-    return res.status(400).json({
-      message: 'All fields are required'
-    });
-  }
+  async (req, res) => {
 
-  const { data, error } = await supabase
-    .from('tickets')
-    .insert([
-      {
+    try {
+
+      const {
         customer_name,
         phone,
         address,
         product_type,
-        issue
-        // ticket_number auto-generate hoga (trigger se)
-        // status default = open
+        issue,
+        amc_id, // 👈 NEW
+      } = req.body;
+
+      // validation
+      if (!customer_name || !phone || !address || !product_type || !issue) {
+        return res.status(400).json({
+          message: "All fields are required",
+        });
       }
-    ])
-    .select()
-    .single();
 
-  if (error) {
-    return res.status(500).json({ message: error.message });
+      const { data, error } = await supabase
+        .from("tickets")
+        .insert([
+          {
+            customer_name,
+            phone,
+            address,
+            product_type,
+            issue,
+            amc_id: amc_id || null, // 👈 IMPORTANT
+          },
+        ])
+        .select()
+        .single();
+
+      if (error) {
+        return res.status(500).json({
+          message: error.message,
+        });
+      }
+
+      res.status(201).json({
+        message: "✅ Ticket created successfully",
+        ticket_number: data.ticket_number,
+        status: data.status,
+        data,
+      });
+
+    } catch (err) {
+
+      console.error("Create ticket error:", err);
+
+      res.status(500).json({
+        message: "Server error",
+      });
+    }
   }
+);
 
-  res.status(201).json({
-    message: 'Ticket created successfully',
-    ticket_number: data.ticket_number,
-    status: data.status,
-    data
-  });
-});
 
+
+router.get(
+  "/all",
+ authMiddleware,
+  requireRole('admin'),
+  async (req, res) => {
+
+    const { data, error } = await supabase
+      .from("tickets")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      return res.status(500).json({ error: error.message });
+    }
+
+    res.json(data);
+  }
+);
+
+//updating status
 router.put('/:ticketId/status', async (req, res) => {
   const { ticketId } = req.params;
   const { status, staff_id } = req.body;
@@ -103,7 +146,7 @@ router.put('/:ticketId/status', async (req, res) => {
 
 
 // delete ticket permanently
-router.delete('/:ticketId',adminMiddleware, async (req, res) => {
+router.delete('/:ticketId',requireRole('admin'), async (req, res) => {
     const { ticketId } = req.params;
     const { error } = await supabase
       .from('tickets')
