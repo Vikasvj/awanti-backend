@@ -13,7 +13,6 @@ router.post(
 
   async (req, res) => {
     try {
-
       const {
         email,
         password,
@@ -27,6 +26,18 @@ router.post(
       if (!email || !password || !name) {
         return res.status(400).json({
           error: "Required fields missing",
+        });
+      }
+
+      const { data: existingUser } = await supabaseAdmin
+        .from("profiles")
+        .select("id")
+        .eq("email", email)
+        .maybeSingle();
+
+      if (existingUser) {
+        return res.status(400).json({
+          error: "Email already registered",
         });
       }
 
@@ -59,11 +70,11 @@ router.post(
           email,
           id: userId,
           name,
+          contact,
           role: "staff",
         });
 
       if (profileError) {
-
         // Rollback auth user
         await supabaseAdmin.auth.admin.deleteUser(userId);
 
@@ -76,24 +87,18 @@ router.post(
          3️⃣ Insert Staff
       ====================== */
 
-      const { error: staffError } = await supabaseAdmin
-        .from("staff")
-        .insert({
-          id: userId,
-          name,
-          contact,
-          address,
-          adhar_card,
-          experience_year,
-        });
+      const { error: staffError } = await supabaseAdmin.from("staff").insert({
+        id: userId,
+        name,
+        contact,
+        address,
+        adhar_card,
+        experience_year,
+      });
 
       if (staffError) {
-
         // Rollback both
-        await supabaseAdmin
-          .from("profiles")
-          .delete()
-          .eq("id", userId);
+        await supabaseAdmin.from("profiles").delete().eq("id", userId);
 
         await supabaseAdmin.auth.admin.deleteUser(userId);
 
@@ -109,9 +114,7 @@ router.post(
       res.json({
         message: "✅ Staff created successfully",
       });
-
     } catch (err) {
-
       console.error("Create staff error:", err);
 
       res.status(500).json({
@@ -121,32 +124,119 @@ router.post(
   }
 );
 
+// getting all staff
+router.get(
+  "/all",
+  authMiddleware,
+  requireRole("admin"),
 
-// route for updating staff
-router.put("/edit/:id", async (req, res) => {
-  const { id } = req.params;
-  const { name, phone, address, adhar_card, experience_year } = req.body;
+  async (req, res) => {
+    try {
+      const { data, error } = await supabaseAdmin
+        .from("profiles")
+        .select(
+          `
+    id,
+    name,
+    email,
+    contact,
+    role,
 
-  const { data, error } = await supabase
-    .from("staff")
-    .update({ name, phone, address, adhar_card, experience_year })
-    .eq("id", id)
-    .select()
-    .maybeSingle();
+    staff!fk_staff_profile (
+      address,
+      adhar_card,
+      experience_year,
+      created_at
+    )
+  `
+        )
+        .eq("role", "staff");
 
-  if (error) return res.status(400).json({ error: error.message });
+      console.log(data);
 
-  res.json(data);
+      if (error) throw error;
+
+      res.json(data);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  }
+);
+
+// UPDATE STAFF
+router.put("/:id", authMiddleware, requireRole("admin"), async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const { name, contact, address, experience_year } = req.body;
+
+    /* Update profile */
+    const { error: profileError } = await supabaseAdmin
+      .from("profiles")
+      .update({
+        name,
+        contact,
+      })
+      .eq("id", id);
+
+    if (profileError) {
+      return res.status(400).json({
+        error: profileError.message,
+      });
+    }
+
+    /* Update staff */
+    const { error: staffError } = await supabaseAdmin
+      .from("staff")
+      .update({
+        address,
+        experience_year,
+      })
+      .eq("id", id);
+
+    if (staffError) {
+      return res.status(400).json({
+        error: staffError.message,
+      });
+    }
+
+    res.json({
+      message: "✅ Staff updated",
+    });
+  } catch (err) {
+    console.log("Update error", err);
+
+    res.status(500).json({
+      error: "Server error",
+    });
+  }
 });
 
-router.delete("/delete/:id", async (req, res) => {
-  const { id } = req.params;
 
-  const { error } = await supabase.from("staff").delete().eq("id", id);
 
-  if (error) return res.status(400).json({ error: error.message });
 
-  res.json({ message: "Deleted successfully" });
-});
+
+// DELETE STAFF
+router.delete( "/:id",authMiddleware,requireRole("admin"),async (req, res) => {
+    try {
+      const { id } = req.params;
+
+      // Delete from auth
+      await supabaseAdmin.auth.admin.deleteUser(id);
+
+      // Profile + staff cascade se delete ho jayega
+
+      res.json({
+        message: "✅ Staff deleted",
+      });
+    } catch (err) {
+      console.log("Delete error", err);
+
+      res.status(500).json({
+        error: "Delete failed",
+      });
+    }
+  }
+);
 
 export default router;

@@ -5,6 +5,7 @@ import { supabaseAdmin } from "../supabaseAdmin.js";
 
 const router = express.Router();
 
+
 router.post(
   "/create",
   authMiddleware,
@@ -12,84 +13,91 @@ router.post(
 
   async (req, res) => {
 
+    const {
+      user_id,
+      product_type, // 👈 frontend se aata hai
+      total_visits,
+      start_date,
+      end_date,
+      address,
+    } = req.body;
+
+    console.log("AMC BODY ===>", req.body);
+
     try {
 
-      const {
-        customer_name,
-        email,
-        phone,
-        address,
-        product_name,
-        start_date,
-        total_visits,
-      } = req.body;
-
-      if (!customer_name || !start_date) {
+      // validation
+      if (
+        !user_id ||
+        !product_type ||
+        !total_visits ||
+        !start_date ||
+        !end_date ||
+        !address
+      ) {
         return res.status(400).json({
-          error: "Required fields missing",
+          error: "All fields are required",
         });
       }
 
-      // Calculate end date (1 year)
-      const end_date = new Date(start_date);
-      end_date.setFullYear(end_date.getFullYear() + 1);
+      // check existing AMC
+      const { data: existing, error: findErr } =
+        await supabaseAdmin
+          .from("amc_contracts")
+          .select("*")
+          .eq("user_id", user_id)
+          .eq("product_name", product_type)
+          .eq("status", "active")
+          .maybeSingle(); // 👈 important
 
+      if (findErr) {
+        console.log("FIND ERROR:", findErr);
+      }
+
+      if (existing) {
+        return res.status(400).json({
+          error: "AMC already exists for this product",
+        });
+      }
+
+      // insert
       const { data, error } = await supabaseAdmin
         .from("amc_contracts")
         .insert({
-          customer_name,
-          email,
-          phone,
+          user_id,
+
+          product_name: product_type, // 👈 mapping
           address,
-          product_name,
+
+          total_visits: Number(total_visits),
+          used_visits: 0,
+
           start_date,
           end_date,
-          total_visits,
+
+          status: "active",
         })
         .select()
         .single();
 
-      if (error) throw error;
+      console.log("AMC DATA ===>", data);
+      console.log("AMC ERROR ===>", error);
+
+      if (error) {
+        console.log("SUPABASE ERROR ===>", error);
+
+        return res.status(400).json({
+          error: error.message,
+        });
+      }
 
       res.json({
-        message: "✅ AMC Created",
+        message: "AMC contract created successfully",
         data,
       });
 
     } catch (err) {
-
-      console.error(err);
-
-      res.status(500).json({
-        error: "Server error",
-      });
-    }
-  }
-);
-
-
-/* ===========================
-   GET ALL AMC (Admin)
-=========================== */
-router.get(
-  "/",
-  authMiddleware,
-  requireRole("admin"),
-
-  async (req, res) => {
-
-    try {
-
-      const { data, error } = await supabaseAdmin
-        .from("amc_contracts")
-        .select("*")
-        .order("created_at", { ascending: false });
-
-      if (error) throw error;
-
-      res.json(data);
-
-    } catch {
+      console.error("AMC CREATE ERROR:", err);
 
       res.status(500).json({
         error: "Server error",
@@ -98,67 +106,5 @@ router.get(
   }
 );
 
-
-/* ===========================
-   GET ACTIVE AMC (For Ticket Form)
-=========================== */
-router.get(
-  "/active",
-  authMiddleware,
-
-  async (req, res) => {
-
-    try {
-
-      const { data, error } = await supabaseAdmin
-        .from("amc_contracts")
-        .select("id, customer_name, product_name, used_visits, total_visits")
-        .eq("status", "active");
-
-      if (error) throw error;
-
-      res.json(data);
-
-    } catch {
-
-      res.status(500).json({
-        error: "Server error",
-      });
-    }
-  }
-);
-
-
-/* ===========================
-   CANCEL AMC
-=========================== */
-router.put(
-  "/cancel/:id",
-  authMiddleware,
-  requireRole("admin"),
-
-  async (req, res) => {
-
-    try {
-
-      const { id } = req.params;
-
-      await supabaseAdmin
-        .from("amc_contracts")
-        .update({ status: "cancelled" })
-        .eq("id", id);
-
-      res.json({
-        message: "AMC Cancelled",
-      });
-
-    } catch {
-
-      res.status(500).json({
-        error: "Server error",
-      });
-    }
-  }
-);
 
 export default router;
